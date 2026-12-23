@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-bloonkyyrr Avatar Widget - 显示QQ头像的侧边栏导航组件
+bloonkyyrr Avatar Widget - a sidebar navigation component that displays QQ avatars
 """
 
 import os
@@ -13,12 +13,12 @@ from PyQt5.QtGui import QDesktopServices
 
 from qfluentwidgets import NavigationWidget, isDarkTheme, MessageBox
 
-# 全局语言管理器变量
+# Global language manager variables
 lang = None
 
 class AvatarDownloader(QThread):
-    """头像下载线程，避免阻塞UI"""
-    # 下载完成后发送信号，参数为下载的图像数据
+    """Avatar download thread to avoid blocking the UI"""
+    # Send a signal after the download is completed, the parameter is the downloaded image data
     downloadFinished = pyqtSignal(bytes)
     downloadError = pyqtSignal(str)
 
@@ -26,7 +26,7 @@ class AvatarDownloader(QThread):
         super().__init__()
         self.qq_number = qq_number
         self.headers = {
-            'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_3) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/85.0.4183.102 Safari/537.36'
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
         }
 
     def run(self):
@@ -36,89 +36,89 @@ class AvatarDownloader(QThread):
             if response.status_code == 200:
                 self.downloadFinished.emit(response.content)
             else:
-                self.downloadError.emit(f"获取头像失败，状态码: {response.status_code}")
+                self.downloadError.emit(f"Failed to get avatar, status code: {response.status_code}")
         except Exception as e:
-            self.downloadError.emit(f"下载头像时发生错误: {str(e)}")
+            self.downloadError.emit(f"Error downloading avatar: {str(e)}")
 
 
 class AvatarWidget(NavigationWidget):
-    """自定义头像导航组件，显示QQ头像"""
+    """Customize avatar navigation component to display QQ avatar"""
 
     def __init__(self, qq_number="2824333590", parent=None):
         super().__init__(isSelectable=False, parent=parent)
         self.qq_number = qq_number
         self.avatar = None
-        self.setFixedHeight(36)  # 设置固定高度与其他导航按钮一致
-        self.github_url = "https://github.com/bloonkyyrr"  # GitHub主页链接
+        self.setFixedHeight(36)  # Set a fixed height consistent with other navigation buttons
+        self.github_url = "https://github.com/bloonkyyrr"  # GitHub home page link
         
-        # 定时器，用于周期性更新头像
+        # Timer for periodically updating avatars
         self.update_timer = QTimer(self)
         self.update_timer.timeout.connect(self.refresh_avatar)
-        self.update_timer.start(30 * 60 * 1000)  # 30分钟更新一次
+        self.update_timer.start(30 * 60 * 1000)  # Updated every 30 minutes
         
-        # 立即下载头像
+        # Download avatar now
         self.refresh_avatar()
     
     def refresh_avatar(self):
-        """刷新头像"""
+        """Refresh avatar"""
         self.downloader = AvatarDownloader(self.qq_number)
         self.downloader.downloadFinished.connect(self._on_avatar_downloaded)
         self.downloader.downloadError.connect(self._on_download_error)
         self.downloader.start()
     
     def _on_avatar_downloaded(self, content):
-        """头像下载完成后处理"""
+        """Processing after the avatar is downloaded"""
         image = QImage()
         if image.loadFromData(content):
             self.avatar = image.scaled(24, 24, Qt.KeepAspectRatio, Qt.SmoothTransformation)
-            self.update()  # 更新界面
+            self.update()  # Update interface
         else:
-            # 加载失败时可以设置默认头像
+            # You can set a default avatar when loading fails
             pass
     
     def _on_download_error(self, error_msg):
-        """处理下载错误"""
-        # 可以设置一个默认头像
+        """Handle download errors"""
+        # You can set a default avatar
         pass
     
     def setCompacted(self, isCompacted):
-        """设置是否处于紧凑模式 - 这个方法会被NavigationInterface自动调用"""
-        super().setCompacted(isCompacted)  # 必须调用父类方法
-        self.update()  # 更新界面显示
+        """Set whether to be in compact mode - this method will be automatically called by NavigationInterface"""
+        super().setCompacted(isCompacted)  # Must call parent class method
+        self.update()  # Update interface display
 
     def mousePressEvent(self, event):
-        """鼠标按下事件处理"""
+        """Mouse press event handling"""
         super().mousePressEvent(event)
         if event.button() == Qt.LeftButton:
             self.showConfirmDialog()
 
     def showConfirmDialog(self):
-        """显示确认对话框"""
-        # 获取主窗口作为父控件，确保对话框正确显示
+        """Show confirmation dialog"""
+        # Get the main window as the parent control to ensure that the dialog box is displayed correctly
         main_window = self.window()
         parent = main_window if main_window else self
         
-        # 创建确认对话框标题和内容（支持多语言）
+        # Create confirmation dialog title and content (multi-language support)
         if lang:
-            # 使用语言管理器翻译
+            # Translate using the language manager
             title = lang.get("visit_github")
             content = lang.get("confirm_visit_github")
         else:
-            # 默认中英文文本
-            title = "访问GitHub / Visit GitHub"
-            content = "是否跳转至 bloonkyyrr 的GitHub主页？ / Do you want to visit bloonkyyrr's GitHub page?"
+            # Default text
+            title = "Visit GitHub"
+            content = "Do you want to visit bloonkyyrr's GitHub page?"
         
-        # 显示确认对话框
+        # Show confirmation dialog
         confirm_box = MessageBox(title, content, parent)
         if confirm_box.exec():
             self.openGitHubPage()
 
     def openGitHubPage(self):
-        """打开GitHub主页"""
+        """Open GitHub home page"""
         QDesktopServices.openUrl(QUrl(self.github_url))
     
     def paintEvent(self, e):
-        """自定义绘制函数"""
+        """Custom drawing function"""
         painter = QPainter(self)
         painter.setRenderHints(QPainter.SmoothPixmapTransform | QPainter.Antialiasing)
 
@@ -127,13 +127,13 @@ class AvatarWidget(NavigationWidget):
         if self.isPressed:
             painter.setOpacity(0.7)
 
-        # 绘制背景
+        # draw background
         if self.isEnter:
             c = 255 if isDarkTheme() else 0
             painter.setBrush(QColor(c, c, c, 10))
             painter.drawRoundedRect(self.rect(), 5, 5)
 
-        # 绘制头像
+        # Draw avatar
         if self.avatar:
             painter.translate(8, 6)
             painter.setPen(Qt.NoPen)
@@ -141,7 +141,7 @@ class AvatarWidget(NavigationWidget):
             painter.drawEllipse(0, 0, 24, 24)
             painter.translate(-8, -6)
         
-        # 绘制文本 - 只在非紧凑模式下显示
+        # Draw text - only shown in non-compact mode
         if not self.isCompacted:
             painter.setPen(Qt.white if isDarkTheme() else Qt.black)
             font = QFont('Segoe UI')

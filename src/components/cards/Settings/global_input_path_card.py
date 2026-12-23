@@ -7,27 +7,27 @@ from qfluentwidgets import (
     StrongBodyLabel, FluentIcon, IconWidget
 )
 
-# 全局语言对象，将由外部设置
+# Global language object, which will be set externally
 lang = None
 
 class GlobalInputPathCard(CardWidget):
-    """全局输入路径设置卡片"""
+    """Global input path settings card"""
     
-    # 当输入路径改变时发出信号
+    # Signals when the input path changes
     inputPathChanged = pyqtSignal(str)
-    # 恢复默认路径信号
+    # Restore default path signal
     restoreDefaultPath = pyqtSignal()
     
     def __init__(self, config_manager, parent=None):
         """
-        初始化全局输入路径设置卡片
+        Initialize the global input path setting card
         
         Parameters:
         -----------
         config_manager: ConfigManager
-            配置管理器对象，用于保存和获取配置
+            Configuration manager object for saving and retrieving configurations
         parent: QWidget
-            父组件
+            parent component
         """
         super().__init__(parent)
         
@@ -35,22 +35,22 @@ class GlobalInputPathCard(CardWidget):
         self._setupUI()
     
     def _setupUI(self):
-        """设置UI组件"""
-        # 主布局
+        """Set up UI components"""
+        # main layout
         main_layout = QVBoxLayout(self)
         main_layout.setContentsMargins(20, 15, 20, 15)
         main_layout.setSpacing(15)
         
-        # 标题行布局
+        # Title row layout
         title_layout = QHBoxLayout()
         title_layout.setSpacing(10)
         
-        # 添加图标
+        # add icon
         title_icon = IconWidget(FluentIcon.FOLDER, self)
         title_icon.setFixedSize(16, 16)
         
-        # 标题
-        title_label = StrongBodyLabel(lang.get("global_input_path_title", "全局输入路径") if lang else "全局输入路径")
+        # Title
+        title_label = StrongBodyLabel(lang.get("global_input_path_title", "Global input path") if lang else "Global input path")
         
         title_layout.addWidget(title_icon)
         title_layout.addWidget(title_label)
@@ -58,43 +58,43 @@ class GlobalInputPathCard(CardWidget):
         
         main_layout.addLayout(title_layout)
         
-        # 添加描述文本
-        description = BodyLabel(lang.get("global_input_path_description", "设置全局统一的输入路径，将应用于所有提取操作") if lang else "设置全局统一的输入路径，将应用于所有提取操作")
+        # Add descriptive text
+        description = BodyLabel(lang.get("global_input_path_description", "Set a globally unified input path that will apply to all extraction operations") if lang else "Set a globally unified input path that will apply to all extraction operations")
         description.setWordWrap(True)
         main_layout.addWidget(description)
         
-        # 输入路径编辑框和浏览按钮的行
+        # Line for input path edit box and browse button
         path_row = QHBoxLayout()
         path_row.setContentsMargins(0, 5, 0, 0)
         path_row.setSpacing(8)
         
-        # 输入路径编辑框
+        # Enter path edit box
         self.inputPathEdit = CustomLineEdit()
-        self.inputPathEdit.setPlaceholderText(lang.get("press_enter_restore_path", "按Enter恢复默认Roblox缓存路径") if lang else "按Enter恢复默认Roblox缓存路径")
+        self.inputPathEdit.setPlaceholderText(lang.get("press_enter_restore_path", "Press Enter to restore default Roblox cache path") if lang else "Press Enter to restore default Roblox cache path")
         self.inputPathEdit.setClearButtonEnabled(True)
         self.inputPathEdit.setText(self.config_manager.get("global_input_path", ""))
-        # 文本框编辑完成后自动保存
+        # The text box is automatically saved after editing is completed.
         self.inputPathEdit.editingFinished.connect(self._saveGlobalInputPath)
-        # 连接回车键事件到恢复默认路径函数
+        # Connect the Enter key event to the restore default path function
         self.inputPathEdit.enterPressed.connect(self._restoreDefaultPath)
         
-        # 浏览按钮
-        self.browseButton = PushButton(FluentIcon.FOLDER_ADD, lang.get("browse", "浏览") if lang else "浏览")
+        # browse button
+        self.browseButton = PushButton(FluentIcon.FOLDER_ADD, lang.get("browse", "Browse") if lang else "Browse")
         self.browseButton.setFixedWidth(80)
         self.browseButton.clicked.connect(self._browseDirectory)
         
-        # 将控件添加到布局
+        # Add controls to the layout
         path_row.addWidget(self.inputPathEdit, 1)
         path_row.addWidget(self.browseButton)
         
         main_layout.addLayout(path_row)
     
     def _browseDirectory(self):
-        """打开文件夹选择对话框"""
+        """Open the folder selection dialog"""
         current_path = self.inputPathEdit.text()
         directory = QFileDialog.getExistingDirectory(
             self, 
-            lang.get("select_directory", "选择目录") if lang else "选择目录",
+            lang.get("select_directory", "Select directory") if lang else "Select directory",
             current_path
         )
         
@@ -103,31 +103,31 @@ class GlobalInputPathCard(CardWidget):
             self._saveGlobalInputPath()
     
     def _saveGlobalInputPath(self):
-        """保存全局输入路径到配置"""
+        """Save global input path to configuration"""
         input_path = self.inputPathEdit.text()
         self.config_manager.set("global_input_path", input_path)
         self.config_manager.save_config()
         
-        # 发出路径改变信号
+        # Signal a path change
         self.inputPathChanged.emit(input_path)
     
     def _restoreDefaultPath(self):
-        """恢复默认路径"""
-        # 发出恢复默认路径信号
+        """Restore default path"""
+        # Signal the restore default path
         self.restoreDefaultPath.emit()
 
 
 class CustomLineEdit(LineEdit):
-    """自定义LineEdit，添加Enter键信号"""
+    """Customize LineEdit and add Enter key signal"""
     
-    # 定义信号
+    # Define signal
     enterPressed = pyqtSignal()
     
     def keyPressEvent(self, event: QKeyEvent):
-        """重写按键事件，捕获Enter键"""
+        """Override the key event and capture the Enter key"""
         if event.key() == Qt.Key_Return or event.key() == Qt.Key_Enter:
-            # 发出Enter键信号
+            # Send Enter key signal
             self.enterPressed.emit()
         else:
-            # 其他键正常处理
+            # Other keys are processed normally
             super().keyPressEvent(event) 

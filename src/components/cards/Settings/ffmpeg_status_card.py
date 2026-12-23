@@ -10,13 +10,13 @@ import subprocess
 import sys
 import shutil
 
-# 全局语言变量
-lang = None  # 将在使用前由主窗口设置
+# global language variables
+lang = None  # will be set by the main window before use
 
 class FFmpegStatusCard(CardWidget):
-    """FFmpeg状态检测卡片"""
+    """FFmpeg status detection card"""
 
-    # 信号：FFmpeg路径更新
+    # Signal: FFmpeg path updated
     ffmpegPathChanged = pyqtSignal(str)
     
     def __init__(self, parent=None):
@@ -24,24 +24,24 @@ class FFmpegStatusCard(CardWidget):
         self.ffmpeg_path = ""
         self.setup_ui()
         
-        # 使用定时器延迟检查，确保UI已完全加载，但使用静默检查
+        # Use a timer to delay the check to make sure the UI is fully loaded, but use a silent check
         QTimer.singleShot(100, self.check_ffmpeg_silent)
     
     def setup_ui(self):
-        """设置UI组件"""
+        """Set up UI components"""
         self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Maximum)
         self.setObjectName("ffmpegStatusCard")
         
-        # 主布局
+        # main layout
         layout = QVBoxLayout(self)
         layout.setContentsMargins(20, 15, 20, 15)
         layout.setSpacing(15)
         
-        # 标题行 - 带图标
+        # Title row - with icon
         title_row = QHBoxLayout()
         title_icon = IconWidget(FluentIcon.MEDIA)
         title_icon.setFixedSize(20, 20)
-        title = StrongBodyLabel(self.get_text("ffmpeg_status_title") or "FFmpeg状态")
+        title = StrongBodyLabel(self.get_text("ffmpeg_status_title") or "FFmpeg status")
         title.setObjectName("ffmpegCardTitle")
         
         title_row.addWidget(title_icon)
@@ -50,7 +50,7 @@ class FFmpegStatusCard(CardWidget):
         title_row.addStretch()
         layout.addLayout(title_row)
         
-        # 状态行 - 改进视觉效果
+        # Status line - improved visuals
         status_container = QWidget()
         status_container.setObjectName("statusContainer")
         status_container.setStyleSheet("""
@@ -66,7 +66,7 @@ class FFmpegStatusCard(CardWidget):
         status_row.setContentsMargins(10, 8, 10, 8)
         status_row.setSpacing(10)
         
-        status_label = BodyLabel(self.get_text("ffmpeg_status") or "FFmpeg状态:")
+        status_label = BodyLabel(self.get_text("ffmpeg_status") or "FFmpeg status:")
         self.status_icon = IconWidget()
         self.status_icon.setFixedSize(16, 16)
         self.status_value = BodyLabel("")
@@ -78,28 +78,28 @@ class FFmpegStatusCard(CardWidget):
         status_row.addStretch()
         layout.addWidget(status_container)
         
-        # 提示信息
+        # Prompt message
         self.info_label = CaptionLabel()
         self.info_label.setWordWrap(True)
         self.info_label.setObjectName("infoLabel")
         layout.addWidget(self.info_label)
         
-        # 按钮行 - 添加两个按钮
+        # Button row - add two buttons
         btn_layout = QHBoxLayout()
         btn_layout.setSpacing(10)
         
-        # 检测按钮
+        # Test button
         self.detect_btn = PushButton(
             FluentIcon.SYNC,
-            self.get_text("detect_ffmpeg") or "检测FFmpeg"
+            self.get_text("detect_ffmpeg") or "Detect FFmpeg"
         )
-        # 连接到带消息框的检测方法
+        # Connect to detection method with message box
         self.detect_btn.clicked.connect(self.check_ffmpeg)
         
-        # 浏览按钮
+        # browse button
         self.browse_btn = PrimaryPushButton(
             FluentIcon.FOLDER_ADD,
-            self.get_text("browse_ffmpeg") or "浏览FFmpeg"
+            self.get_text("browse_ffmpeg") or "Browse FFmpeg"
         )
         self.browse_btn.clicked.connect(self.browse_ffmpeg)
         
@@ -109,121 +109,113 @@ class FFmpegStatusCard(CardWidget):
         layout.addLayout(btn_layout)
     
     def check_ffmpeg_silent(self):
-        """静默检查FFmpeg是否可用并更新UI（不显示消息框）"""
-        # 直接执行检查，不显示状态提示和消息框
+        """Silently checks if FFmpeg is available and updates the UI (without showing the message box)"""
+        # Execute the check directly without displaying status prompts and message boxes
         self._perform_check(None, show_infobar=False)
     
     def check_ffmpeg(self):
-        """检查FFmpeg是否可用并更新UI（显示消息框）"""
-        # 创建状态提示
+        """Check if FFmpeg is available and update UI (show message box)"""
+        # Create a status reminder
         state_tooltip = StateToolTip(
-            self.get_text("detecting") or "正在检测",
-            self.get_text("detecting_ffmpeg") or "正在检测FFmpeg...",
+            self.get_text("detecting") or "Detecting",
+            self.get_text("detecting_ffmpeg") or "Detecting FFmpeg...",
             self.window()
         )
         state_tooltip.show()
         
-        # 使用QTimer确保UI更新
+        # Use QTimer to ensure UI updates
         QTimer.singleShot(300, lambda: self._perform_check(state_tooltip, show_infobar=True))
     
     def _perform_check(self, state_tooltip=None, show_infobar=True):
-        """执行实际的FFmpeg检查
+        """Perform actual FFmpeg checks
         
         Args:
-            state_tooltip: 状态提示对象，如果为None则不显示状态
-            show_infobar: 是否显示顶部消息条
+            state_tooltip: state tooltip object, if it is None, the state will not be displayed.
+            show_infobar: whether to display the top message bar
         """
         is_available = self.is_ffmpeg_available()
         path_found = self._find_ffmpeg_path() if is_available else ""
         
         if is_available:
-            # 更新UI为可用状态
+            # Update UI to be available
             self.status_icon.setIcon(FluentIcon.ACCEPT)
-            self.status_value.setText(self.get_text("available") or "可用")
-            self.status_value.setStyleSheet("color: #2ECC71;")  # 绿色
+            self.status_value.setText(self.get_text("available") or "Available")
+            self.status_value.setStyleSheet("color: #2ECC71;")  # green
             
-            # 更新信息文本
+            # Update message text
             if path_found:
                 self.info_label.setText(
                     (self.get_text("ffmpeg_available_info_path") or 
-                    f"FFmpeg可用，路径：{path_found}。按时长分类功能可以正常工作。")
+                    f"FFmpeg is available at {path_found}. Duration classification can work normally.")
                 )
             else:
                 self.info_label.setText(
                     self.get_text("ffmpeg_available_info") or 
-                    "FFmpeg可用，按时长分类功能可以正常工作。"
+                    "FFmpeg is available and the sorting by duration function works fine."
                 )
             
-            # 更新状态提示
+            # Update status prompt
             if state_tooltip:
-                state_tooltip.setContent(self.get_text("ffmpeg_detected") or "FFmpeg检测完成")
+                state_tooltip.setContent(self.get_text("ffmpeg_detected") or "FFmpeg detection completed")
                 state_tooltip.setState(True)
                 QTimer.singleShot(2000, state_tooltip.close)
             
-            # 显示顶部消息条（仅当需要时）
+            # Show top message bar (only if needed)
             if show_infobar:
                 self._show_top_info_bar(
                     "success", 
-                    self.get_text("ffmpeg_available") or "FFmpeg可用", 
-                    self.get_text("ffmpeg_available_message") or "FFmpeg已安装，按时长分类功能可以正常工作。"
+                    self.get_text("ffmpeg_available") or "FFmpeg is available", 
+                    self.get_text("ffmpeg_available_message") or "FFmpeg is installed and the classification by duration function works normally."
                 )
         else:
-            # 更新UI为不可用状态
+            # Update UI to unavailable state
             self.status_icon.setIcon(FluentIcon.CANCEL)
-            self.status_value.setText(self.get_text("not_available") or "不可用")
-            self.status_value.setStyleSheet("color: #E74C3C;")  # 红色
+            self.status_value.setText(self.get_text("not_available") or "Not available")
+            self.status_value.setStyleSheet("color: #E74C3C;")  # red
             
             self.info_label.setText(
                 self.get_text("ffmpeg_not_available_info") or 
-                "FFmpeg未安装或不在系统PATH中。按时长分类功能将无法正常工作。"
+                "FFmpeg is not installed or not in the system PATH. Sorting by duration will not work properly."
             )
             
-            # 更新状态提示
+            # Update status prompt
             if state_tooltip:
-                state_tooltip.setContent(self.get_text("ffmpeg_not_detected") or "未检测到FFmpeg")
+                state_tooltip.setContent(self.get_text("ffmpeg_not_detected") or "FFmpeg not detected")
                 state_tooltip.setState(False)
                 QTimer.singleShot(2000, state_tooltip.close)
             
-            # 显示顶部警告消息条（仅当需要时）
+            # Show top warning message bar (only if needed)
             if show_infobar:
                 self._show_top_info_bar(
                     "warning", 
-                    self.get_text("ffmpeg_not_available") or "FFmpeg不可用", 
+                    self.get_text("ffmpeg_not_available") or "FFmpeg is not available", 
                     self.get_text("ffmpeg_not_available_message") or 
-                    "未检测到FFmpeg，按时长分类功能可能无法正常工作。请点击'浏览FFmpeg'手动设置。"
+                    "FFmpeg is not detected and the sorting by duration feature may not work properly. Please click 'Browse FFmpeg' to set it manually."
                 )
     
     def _find_ffmpeg_path(self) -> str:
-        """查找FFmpeg路径"""
-        # 如果已有自定义路径，优先返回
+        """Find FFmpeg path"""
+        # If there is a custom path, return first
         if self.ffmpeg_path and os.path.exists(self.ffmpeg_path):
             return self.ffmpeg_path
             
-        # 在系统PATH中查找
-        ffmpeg_cmd = "ffmpeg.exe" if os.name == 'nt' else "ffmpeg"
+        # Find in system PATH
+        ffmpeg_cmd = "ffmpeg.exe"
         
         try:
-            # 使用which/where命令查找
-            if os.name == 'nt':  # Windows
-                result = subprocess.run(
-                    ["where", ffmpeg_cmd],
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.PIPE,
-                    text=True,
-                    creationflags=subprocess.CREATE_NO_WINDOW
-                )
-            else:  # Unix/Linux/Mac
-                result = subprocess.run(
-                    ["which", ffmpeg_cmd],
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.PIPE,
-                    text=True
-                )
+            # Find FFmpeg with the Windows where command.
+            result = subprocess.run(
+                ["where", ffmpeg_cmd],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                creationflags=subprocess.CREATE_NO_WINDOW
+            )
                 
             if result.returncode == 0 and result.stdout.strip():
                 return result.stdout.strip().split('\n')[0]
                 
-            # 如果上面的方法失败，尝试使用shutil
+            # If the above fails, try using shutil
             path = shutil.which(ffmpeg_cmd)
             if path:
                 return path
@@ -234,13 +226,11 @@ class FFmpegStatusCard(CardWidget):
         return ""
     
     def is_ffmpeg_available(self) -> bool:
-        """检查FFmpeg是否可用"""
+        """Check if FFmpeg is available"""
         try:
-            subprocess_flags = 0
-            if os.name == 'nt':  # Windows
-                subprocess_flags = subprocess.CREATE_NO_WINDOW
+            subprocess_flags = subprocess.CREATE_NO_WINDOW
 
-            # 先检查PATH中是否有ffmpeg
+            # First check if there is ffmpeg in PATH
             result = subprocess.run(
                 ["ffmpeg", "-version"],
                 stdout=subprocess.PIPE,
@@ -250,7 +240,7 @@ class FFmpegStatusCard(CardWidget):
             if result.returncode == 0:
                 return True
             
-            # 如果有自定义路径，检查该路径
+            # If there is a custom path, check the path
             if self.ffmpeg_path and os.path.exists(self.ffmpeg_path):
                 result = subprocess.run(
                     [self.ffmpeg_path, "-version"],
@@ -265,32 +255,28 @@ class FFmpegStatusCard(CardWidget):
             return False
     
     def browse_ffmpeg(self):
-        """浏览选择FFmpeg可执行文件"""
-        file_filter = ""
-        if os.name == 'nt':  # Windows
-            file_filter = "可执行文件 (*.exe)"
+        """Browse to select the FFmpeg executable file"""
+        file_filter = "Executable files (*.exe)"
         
         file_path, _ = QFileDialog.getOpenFileName(
             self, 
-            self.get_text("select_ffmpeg") or "选择FFmpeg可执行文件", 
+            self.get_text("select_ffmpeg") or "Select FFmpeg executable file", 
             "", 
             file_filter
         )
         
         if file_path:
-            # 显示状态提示
+            # Show status prompt
             state_tooltip = StateToolTip(
-                self.get_text("verifying") or "正在验证",
-                self.get_text("verifying_ffmpeg") or "正在验证FFmpeg...",
+                self.get_text("verifying") or "Verifying",
+                self.get_text("verifying_ffmpeg") or "Verifying FFmpeg...",
                 self.window()
             )
             state_tooltip.show()
             
-            # 验证选择的文件是否真的是FFmpeg
+            # Verify that the selected file is actually FFmpeg
             try:
-                subprocess_flags = 0
-                if os.name == 'nt':  # Windows
-                    subprocess_flags = subprocess.CREATE_NO_WINDOW
+                subprocess_flags = subprocess.CREATE_NO_WINDOW
                 
                 result = subprocess.run(
                     [file_path, "-version"],
@@ -303,47 +289,47 @@ class FFmpegStatusCard(CardWidget):
                     self.ffmpeg_path = file_path
                     self.ffmpegPathChanged.emit(file_path)
                     
-                    # 更新状态提示
-                    state_tooltip.setContent(self.get_text("ffmpeg_set_success") or "FFmpeg路径设置成功")
+                    # Update status prompt
+                    state_tooltip.setContent(self.get_text("ffmpeg_set_success") or "FFmpeg path set successfully")
                     state_tooltip.setState(True)
                     QTimer.singleShot(2000, state_tooltip.close)
                     
-                    # 显示顶部成功消息条
+                    # Show success message bar at top
                     self._show_top_info_bar(
                         "success",
-                        self.get_text("success") or "成功",
-                        self.get_text("ffmpeg_set_success") or "FFmpeg路径设置成功"
+                        self.get_text("success") or "success",
+                        self.get_text("ffmpeg_set_success") or "FFmpeg path set successfully"
                     )
                     
-                    # 更新UI状态（使用静默检测，避免显示两次消息框）
+                    # Update UI state (use silence detection to avoid showing message box twice)
                     self.check_ffmpeg_silent()
                 else:
-                    # 更新状态提示
-                    state_tooltip.setContent(self.get_text("invalid_ffmpeg") or "所选文件不是有效的FFmpeg可执行文件")
+                    # Update status prompt
+                    state_tooltip.setContent(self.get_text("invalid_ffmpeg") or "The selected file is not a valid FFmpeg executable")
                     state_tooltip.setState(False)
                     QTimer.singleShot(2000, state_tooltip.close)
                     
-                    # 显示顶部错误消息条
+                    # Show top error message bar
                     self._show_top_info_bar(
                         "error",
-                        self.get_text("error") or "错误",
-                        self.get_text("invalid_ffmpeg") or "所选文件不是有效的FFmpeg可执行文件"
+                        self.get_text("error") or "Error",
+                        self.get_text("invalid_ffmpeg") or "The selected file is not a valid FFmpeg executable"
                     )
             except Exception as e:
-                # 更新状态提示
-                state_tooltip.setContent(self.get_text("ffmpeg_error") or f"FFmpeg验证失败")
+                # Update status prompt
+                state_tooltip.setContent(self.get_text("ffmpeg_error") or "FFmpeg verification failed")
                 state_tooltip.setState(False)
                 QTimer.singleShot(2000, state_tooltip.close)
                 
-                # 显示顶部错误消息条
+                # Show top error message bar
                 self._show_top_info_bar(
                     "error",
-                    self.get_text("error") or "错误",
-                    self.get_text("ffmpeg_error") or f"FFmpeg验证失败: {str(e)}"
+                    self.get_text("error") or "Error",
+                    self.get_text("ffmpeg_error") or f"FFmpeg verification failed: {str(e)}"
                 )
     
     def _show_top_info_bar(self, type_name: str, title: str, content: str):
-        """显示顶部消息条"""
+        """Show top message bar"""
         if type_name == "success":
             InfoBar.success(
                 title=title,
@@ -386,13 +372,13 @@ class FFmpegStatusCard(CardWidget):
             )
     
     def setFFmpegPath(self, path: str):
-        """设置FFmpeg路径"""
+        """Set FFmpeg path"""
         if path and os.path.exists(path):
             self.ffmpeg_path = path
-            self.check_ffmpeg_silent()  # 使用静默检测，避免自动弹出消息框
+            self.check_ffmpeg_silent()  # Use silent detection to avoid automatic pop-up message boxes
     
     def get_text(self, key: str) -> str | None:
-        """获取翻译文本"""
+        """Get translated text"""
         if lang is None:
             return None
         return lang.get(key) 

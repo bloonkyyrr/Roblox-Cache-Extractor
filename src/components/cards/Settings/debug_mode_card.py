@@ -1,14 +1,12 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Debug模式卡片组件 - 提供崩溃时日志保存功能
+Debug mode card component - provides log saving function in case of crash
 Debug Mode Card Component - Provides crash log saving functionality
 """
 
 import os
-import sys
 import traceback
-import subprocess
 from PyQt5.QtWidgets import (
     QVBoxLayout, QHBoxLayout, QWidget
 )
@@ -22,11 +20,11 @@ try:
     )
     HAS_FLUENT_WIDGETS = True
 except ImportError:
-    print("无法导入qfluentwidgets组件，将使用基本的控件替代")
+    print("Unable to import qfluentwidgets components, basic controls will be used instead")
     from PyQt5.QtWidgets import QLabel, QFrame, QCheckBox, QPushButton
     HAS_FLUENT_WIDGETS = False
     
-    # 创建替代类
+    # Create replacement class
     class CardWidget(QFrame):
         def __init__(self, parent=None):
             super().__init__(parent)
@@ -89,18 +87,18 @@ except ImportError:
 
 class DebugModeCard(CardWidget):
     """
-    Debug模式卡片，提供崩溃时日志保存功能
+    Debug mode card provides log saving function in case of crash
     Debug Mode Card, provides crash log saving functionality
     """
     
     def __init__(self, parent=None, lang=None, config_manager=None):
         """
-        初始化Debug模式卡片
+        Initialize Debug mode card
         
         Args:
-            parent: 父控件
-            lang: 语言管理器
-            config_manager: 配置管理器实例
+            parent: parent control
+            lang: language manager
+            config_manager: Configuration manager instance
         """
         super().__init__(parent)
         self.lang = lang
@@ -109,22 +107,22 @@ class DebugModeCard(CardWidget):
         self.setupUI()
     
     def setupUI(self):
-        """设置UI布局"""
-        # 主布局
+        """Set UI layout"""
+        # main layout
         main_layout = QVBoxLayout(self)
         main_layout.setContentsMargins(20, 15, 20, 15)
         main_layout.setSpacing(15)
         
-        # 标题行布局
+        # Title row layout
         title_layout = QHBoxLayout()
         title_layout.setSpacing(10)
         
-        # 添加图标
+        # add icon
         title_icon = IconWidget(FluentIcon.COMMAND_PROMPT, self)
         title_icon.setFixedSize(16, 16)
         
-        # 标题
-        title_label = StrongBodyLabel(self.lang.get("debug_mode") if self.lang else "Debug模式")
+        # Title
+        title_label = StrongBodyLabel(self.lang.get("debug_mode") if self.lang else "Debug mode")
         
         title_layout.addWidget(title_icon)
         title_layout.addWidget(title_label)
@@ -132,10 +130,10 @@ class DebugModeCard(CardWidget):
         
         main_layout.addLayout(title_layout)
         
-        # Debug模式选项
+        # Debug mode options
         debug_mode_row = QHBoxLayout()
         
-        debug_mode_label = BodyLabel(self.lang.get("debug_mode_description") if self.lang else "在程序崩溃时生成错误日志")
+        debug_mode_label = BodyLabel(self.lang.get("debug_mode_description") if self.lang else "Generate error log when program crashes")
         self.debug_mode_switch = SwitchButton()
         self.debug_mode_switch.setChecked(self.debug_mode_enabled)
         self.debug_mode_switch.checkedChanged.connect(self.on_debug_mode_changed)
@@ -146,11 +144,11 @@ class DebugModeCard(CardWidget):
         
         main_layout.addLayout(debug_mode_row)
         
-        # 添加打开错误日志文件夹按钮到开关下方
+        # Added Open Error Log Folder button below the switch
         button_row = QHBoxLayout()
-        button_row.setContentsMargins(0, 5, 0, 0)  # 添加一点上边距
+        button_row.setContentsMargins(0, 5, 0, 0)  # Add a little top margin
         
-        open_logs_button = PrimaryPushButton(self.lang.get("open_error_logs_folder") if self.lang else "打开错误日志文件夹")
+        open_logs_button = PrimaryPushButton(self.lang.get("open_error_logs_folder") if self.lang else "Open the error log folder")
         open_logs_button.clicked.connect(self.open_error_logs_folder)
         
         button_row.addStretch()
@@ -159,68 +157,63 @@ class DebugModeCard(CardWidget):
         main_layout.addLayout(button_row)
     
     def on_debug_mode_changed(self, is_checked):
-        """Debug模式设置改变的响应函数"""
+        """Debug mode setting change response function"""
         self.debug_mode_enabled = is_checked
         if self.config_manager:
             self.config_manager.set("debug_mode_enabled", is_checked)
             
-        # 显示提示消息
+        # Show prompt message
         self.showMessage(
             "success" if is_checked else "info",
-            self.lang.get("debug_mode_enabled" if is_checked else "debug_mode_disabled") if self.lang else "Debug模式已启用" if is_checked else "Debug模式已禁用",
+            self.lang.get("debug_mode_enabled" if is_checked else "debug_mode_disabled") if self.lang else "Debug mode is enabled" if is_checked else "Debug mode is disabled",
             self.lang.get("debug_mode_enabled_tip" if is_checked else "debug_mode_disabled_tip") if self.lang else 
-            "程序将在崩溃时生成详细的错误日志" if is_checked else "程序崩溃时不会生成错误日志"
+            "The program will generate a detailed error log when it crashes" if is_checked else "No error log is generated when program crashes"
         )
     
     def open_error_logs_folder(self):
-        """打开错误日志文件夹"""
+        """Open the error log folder"""
         try:
-            # 获取日志文件夹路径
+            # Get log folder path
             custom_output_dir = self.config_manager.get("custom_output_dir", "") if self.config_manager else ""
             if custom_output_dir and os.path.isdir(custom_output_dir):
-                # 使用自定义路径
+                # Use custom path
                 crash_log_dir = os.path.join(custom_output_dir, "crash_logs")
             else:
-                # 使用默认路径
+                # Use default path
                 crash_log_dir = os.path.join(os.path.expanduser("~"), ".roblox_audio_extractor", "crash_logs")
             
-            # 确保目录存在
+            # Make sure the directory exists
             os.makedirs(crash_log_dir, exist_ok=True)
             
-            # 根据操作系统打开文件夹
-            if sys.platform == 'win32':
-                os.startfile(crash_log_dir)
-            elif sys.platform == 'darwin':  # macOS
-                subprocess.Popen(['open', crash_log_dir])
-            else:  # Linux
-                subprocess.Popen(['xdg-open', crash_log_dir])
+            # Open the folder in Windows File Explorer.
+            os.startfile(crash_log_dir)
                 
-            # 显示成功消息
+            # Show success message
             self.showMessage(
                 "success",
-                self.lang.get("open_folder_success") if self.lang else "打开文件夹成功",
-                self.lang.get("error_logs_folder_opened") if self.lang else "已打开错误日志文件夹"
+                self.lang.get("open_folder_success") if self.lang else "Open folder successfully",
+                self.lang.get("error_logs_folder_opened") if self.lang else "Error log folder opened"
             )
         except Exception as e:
-            # 显示错误消息
+            # Show error message
             self.showMessage(
                 "error",
-                self.lang.get("open_folder_failed") if self.lang else "打开文件夹失败",
-                self.lang.get("error_opening_folder", str(e)) if self.lang else f"打开文件夹时出错: {str(e)}"
+                self.lang.get("open_folder_failed") if self.lang else "Failed to open folder",
+                self.lang.get("error_opening_folder", str(e)) if self.lang else f"Error opening folder: {str(e)}"
             )
     
     def showMessage(self, msg_type, title, content):
-        """显示消息通知
+        """Show message notification
         
         Args:
-            msg_type: 消息类型 (success, warning, error, info)
-            title: 标题
-            content: 内容
+            msg_type: message type (success, warning, error, info)
+            title: title
+            content: content
         """
-        # 创建orient参数，避免直接使用Qt.Horizontal
-        orient = 1  # Qt.Horizontal的值是1
+        # Create the orient parameter to avoid using Qt.Horizontal directly
+        orient = 1  # The value of Qt.Horizontal is 1
         
-        # 获取主窗口作为父控件，确保消息显示在最上方
+        # Get the main window as the parent control and make sure the message is displayed at the top
         main_window = self.window()
         parent = main_window if main_window else self
         
