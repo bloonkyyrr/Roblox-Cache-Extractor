@@ -1,5 +1,5 @@
 colorama
-PyQt5
+PyQt5==5.15.11
 PyQt-Fluent-Widgets
 requests
 texture2ddecoder==1.0.5
