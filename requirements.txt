@@ -1,4 +1,6 @@
 colorama
+DracoPy==2.2.0
+numpy
 PyQt5==5.15.11
 PyQt-Fluent-Widgets
 requests

@@ -7,8 +7,8 @@ Supported layouts:
 * ``3.00`` / ``3.01`` - adds the LOD offset table.
 * ``4.00`` / ``4.01`` / ``5.00`` / ``5.01`` - 40 byte vertices, skinning
   envelopes and accessory tables.
-* ``6.00`` / ``7.00`` - chunked container. Raw ``COREMESH`` version 1 is
-  decoded; Draco compressed ``COREMESH`` version 2 is not supported.
+* ``6.00`` / ``7.00`` - chunked container. Raw ``COREMESH`` version 1 and
+  Draco compressed ``COREMESH`` version 2 are decoded (version 2 needs DracoPy).
 
 Only the first (highest detail) LOD is exported. Original mesh bytes are never
 modified; callers may keep them as a fallback when decoding fails.
@@ -20,6 +20,11 @@ import re
 import struct
 from dataclasses import dataclass, field
 from typing import List, Tuple
+
+try:
+    import DracoPy as _DracoPy
+except Exception:  # The Draco module is optional at runtime.
+    _DracoPy = None
 
 __all__ = [
     "MeshError",
@@ -237,8 +242,87 @@ def _read_fixed_mesh(version: str, body: bytes) -> MeshData:
     raise MeshError(f"unsupported fixed mesh version: {version}")
 
 
+def _draco_attribute(decoded, unique_id: int, count: int):
+    """Return one Draco attribute array when it has one value per point."""
+    getter = getattr(decoded, "get_attribute_by_unique_id", None)
+    if getter is None:
+        return None
+    try:
+        entry = getter(unique_id)
+    except Exception:
+        return None
+    if not isinstance(entry, dict):
+        return None
+    data = entry.get("data")
+    if data is None or len(data) != count:
+        return None
+    return data
+
+
+def _decode_draco_coremesh(core_data: bytes) -> Tuple[List[MeshVertex], List[Tuple[int, int, int]]]:
+    """Decode the Draco compressed COREMESH v2 payload used by version 7.00."""
+    if _DracoPy is None:
+        raise MeshError(
+            "mesh COREMESH version 2 uses Draco compression, "
+            "but the DracoPy module is not available"
+        )
+    if len(core_data) < 4:
+        raise MeshError("mesh COREMESH data is truncated")
+    stream_size = struct.unpack_from("<I", core_data, 0)[0]
+    if stream_size == 0 or 4 + stream_size > len(core_data):
+        raise MeshError("mesh COREMESH Draco data is truncated")
+    try:
+        decoded = _DracoPy.decode(core_data[4:4 + stream_size])
+    except Exception as exc:
+        raise MeshError(f"Draco decoding failed: {exc}") from exc
+
+    points = getattr(decoded, "points", None)
+    if points is None or len(points) == 0:
+        raise MeshError("Draco mesh has no vertices")
+    vertex_count = len(points)
+    vertices: List[MeshVertex] = []
+    for point in points:
+        vertices.append(MeshVertex(float(point[0]), float(point[1]), float(point[2])))
+
+    normals = _draco_attribute(decoded, 1, vertex_count)
+    if normals is None and getattr(decoded, "normals", None) is not None:
+        candidate = decoded.normals
+        if len(candidate) == vertex_count:
+            normals = candidate
+    if normals is not None:
+        for vertex, row in zip(vertices, normals):
+            if len(row) >= 3:
+                vertex.nx = float(row[0])
+                vertex.ny = float(row[1])
+                vertex.nz = float(row[2])
+
+    uvs = _draco_attribute(decoded, 2, vertex_count)
+    if uvs is None and getattr(decoded, "tex_coord", None) is not None:
+        candidate = decoded.tex_coord
+        if len(candidate) == vertex_count:
+            uvs = candidate
+    if uvs is not None:
+        for vertex, row in zip(vertices, uvs):
+            if len(row) >= 2:
+                vertex.u = float(row[0])
+                vertex.v = 1.0 - float(row[1])
+
+    raw_faces = getattr(decoded, "faces", None)
+    if raw_faces is None or len(raw_faces) == 0:
+        raise MeshError("Draco mesh has no faces")
+    faces: List[Tuple[int, int, int]] = []
+    for triangle in raw_faces:
+        if len(triangle) < 3:
+            raise MeshError("Draco mesh has an invalid face")
+        a, b, c = int(triangle[0]), int(triangle[1]), int(triangle[2])
+        if a < 0 or b < 0 or c < 0 or a >= vertex_count or b >= vertex_count or c >= vertex_count:
+            raise MeshError("Draco face index is out of range")
+        faces.append((a, b, c))
+    return vertices, faces
+
+
 def _read_chunked_mesh(version: str, body: bytes) -> MeshData:
-    """Decode version 6 and 7 chunked meshes (raw COREMESH only)."""
+    """Decode version 6 and 7 chunked meshes."""
     offset = 0
     core = None
     lods_data = None
@@ -261,19 +345,19 @@ def _read_chunked_mesh(version: str, body: bytes) -> MeshData:
     if core is None:
         raise MeshError("mesh has no COREMESH chunk")
     core_version, core_data = core
-    if core_version != 1:
-        raise MeshError(
-            f"mesh COREMESH version {core_version} uses Draco compression, "
-            "which is not supported"
-        )
-    if len(core_data) < 4:
-        raise MeshError("mesh COREMESH data is truncated")
-    vertex_count = struct.unpack_from("<I", core_data, 0)[0]
-    vertices, offset = _read_vertices(core_data, 4, vertex_count, VERTEX_STRIDE_COLOR)
-    if offset + 4 > len(core_data):
-        raise MeshError("mesh COREMESH face count is missing")
-    face_count = struct.unpack_from("<I", core_data, offset)[0]
-    faces, _offset = _read_faces(core_data, offset + 4, face_count, len(vertices))
+    if core_version == 1:
+        if len(core_data) < 4:
+            raise MeshError("mesh COREMESH data is truncated")
+        vertex_count = struct.unpack_from("<I", core_data, 0)[0]
+        vertices, offset = _read_vertices(core_data, 4, vertex_count, VERTEX_STRIDE_COLOR)
+        if offset + 4 > len(core_data):
+            raise MeshError("mesh COREMESH face count is missing")
+        face_count = struct.unpack_from("<I", core_data, offset)[0]
+        faces, _offset = _read_faces(core_data, offset + 4, face_count, len(vertices))
+    elif core_version == 2:
+        vertices, faces = _decode_draco_coremesh(core_data)
+    else:
+        raise MeshError(f"unsupported mesh COREMESH version: {core_version}")
 
     if lods_data and len(lods_data) >= 7:
         try:
