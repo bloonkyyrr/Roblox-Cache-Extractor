@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-JustKanade Avatar Widget - 显示QQ头像的侧边栏导航组件
+bloonkyyrr Avatar Widget - 显示QQ头像的侧边栏导航组件
 """
 
 import os
@@ -49,7 +49,7 @@ class AvatarWidget(NavigationWidget):
         self.qq_number = qq_number
         self.avatar = None
         self.setFixedHeight(36)  # 设置固定高度与其他导航按钮一致
-        self.github_url = "https://github.com/JustKanade"  # GitHub主页链接
+        self.github_url = "https://github.com/bloonkyyrr"  # GitHub主页链接
         
         # 定时器，用于周期性更新头像
         self.update_timer = QTimer(self)
@@ -106,7 +106,7 @@ class AvatarWidget(NavigationWidget):
         else:
             # 默认中英文文本
             title = "访问GitHub / Visit GitHub"
-            content = "是否跳转至JustKanade的GitHub主页？ / Do you want to visit JustKanade's GitHub page?"
+            content = "是否跳转至 bloonkyyrr 的GitHub主页？ / Do you want to visit bloonkyyrr's GitHub page?"
         
         # 显示确认对话框
         confirm_box = MessageBox(title, content, parent)
@@ -147,4 +147,4 @@ class AvatarWidget(NavigationWidget):
             font = QFont('Segoe UI')
             font.setPixelSize(14)
             painter.setFont(font)
-            painter.drawText(QRect(44, 0, 255, 36), Qt.AlignVCenter, 'JustKanade') 
+            painter.drawText(QRect(44, 0, 255, 36), Qt.AlignVCenter, 'bloonkyyrr') 

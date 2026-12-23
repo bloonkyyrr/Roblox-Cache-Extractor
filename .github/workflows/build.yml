@@ -257,8 +257,8 @@ jobs:
           body: |
             ${{ needs.prepare.outputs.channel == 'stable' && '# 稳定版本发布 / Stable Release' || needs.prepare.outputs.channel == 'beta' && '# 测试版本发布 / Beta Release' || '# 开发预览版本 / Development Build' }}
             
-            ${{ needs.prepare.outputs.channel == 'stable' || needs.prepare.outputs.channel == 'beta' || '开发预览版本 - 可能存在问题，如果您只是想使用软件，请使用[最新稳定版本](https://github.com/JustKanade/Roblox-Audio-Extractor/releases/latest)' }}
-            ${{ needs.prepare.outputs.channel == 'stable' || needs.prepare.outputs.channel == 'beta' || 'Development preview build - Bugs may appear, if you are looking to just use the software, use the [latest stable release](https://github.com/JustKanade/Roblox-Audio-Extractor/releases/latest)' }}
+            ${{ needs.prepare.outputs.channel == 'stable' || needs.prepare.outputs.channel == 'beta' || '开发预览版本 - 可能存在问题，如果您只是想使用软件，请使用[最新稳定版本](https://github.com/bloonkyyrr/Roblox-Cache-Extractor/releases/latest)' }}
+            ${{ needs.prepare.outputs.channel == 'stable' || needs.prepare.outputs.channel == 'beta' || 'Development preview build - Bugs may appear, if you are looking to just use the software, use the [latest stable release](https://github.com/bloonkyyrr/Roblox-Cache-Extractor/releases/latest)' }}
             
             **版本 / Version:** ${{ needs.prepare.outputs.version }}
             **频道 / Channel:** ${{ needs.prepare.outputs.channel }}

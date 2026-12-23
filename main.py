@@ -3,7 +3,7 @@
 """
 Roblox音频提取器 - 从Roblox缓存中提取音频文件并按音频长度或大小分类
 Roblox Audio Extractor - Extract audio files from Roblox cache and classify by audio duration or size
-作者/Author: JustKanade
+作者/Author: bloonkyyrr
 版本/Version: 0.15.1
 许可/License: GNU Affero General Public License v3.0 (AGPLv3)
 """
@@ -74,11 +74,13 @@ import hashlib
 import multiprocessing
 import subprocess 
 import struct
+import re
 from functools import lru_cache
 from typing import Dict, List, Any, Set, Optional
 from enum import Enum, auto
 
 from src.ktx2_png import convert_ktx2_to_png as _convert_ktx2_to_png
+from src.core.rbx_mesh import read_mesh as _read_roblox_mesh, export_mesh_obj as _export_mesh_obj
 
 from PyQt5.QtWidgets import (
     QApplication, QWidget, QVBoxLayout, QHBoxLayout,QButtonGroup,
@@ -610,6 +612,47 @@ def _cache_payload_info(file_path):
         return 0, ""
 
 
+_ASSET_ID_URL_PATTERNS = (
+    re.compile(r"[?&](?:id|assetid|asset_id|assetId)=(\d+)", re.IGNORECASE),
+    re.compile(r"rbxassetid://(\d+)", re.IGNORECASE),
+    re.compile(r"/asset(?:s)?/(\d+)(?:[/?#]|$)", re.IGNORECASE),
+)
+
+
+def _extract_asset_id_from_url(source_url):
+    """Return the asset id from a Roblox cache URL, or an empty string."""
+    if not source_url:
+        return ""
+    for pattern in _ASSET_ID_URL_PATTERNS:
+        match = pattern.search(source_url)
+        if match:
+            return match.group(1)
+    return ""
+
+
+def _extract_asset_id_from_name(name):
+    if not name:
+        return ""
+    match = re.search(r"[\[\(](\d+)[\]\)](?:\.[A-Za-z0-9]+)?\s*$", name)
+    return match.group(1) if match else ""
+
+
+def _asset_id_suffix(asset_id):
+    return f" [{asset_id}]" if asset_id else ""
+
+
+def _asset_id_for_cache_file(file_path):
+    try:
+        _, source_url = _cache_payload_info(file_path)
+    except Exception:
+        source_url = ""
+    asset_id = _extract_asset_id_from_url(source_url)
+    if not asset_id:
+        stem, _ = os.path.splitext(os.path.basename(file_path))
+        asset_id = _extract_asset_id_from_name(stem)
+    return asset_id
+
+
 def _classify_cache_asset(sample, source_url=""):
     """Classify common Roblox cache payloads by file signature and URL extension."""
     if not sample:
@@ -930,12 +973,12 @@ class LanguageManager:
                 self.CHINESE: "提取所有资源"
             },
             "asset_extract_description": {
-                self.ENGLISH: "Scan Roblox cache payloads and export supported images, textures, sounds, videos, models, animations, fonts, metadata, and unrecognized data. Cache wrappers are removed; original payload bytes are kept.",
-                self.CHINESE: "扫描 Roblox 缓存内容并导出图像、纹理、音频、视频、模型、动画、字体、元数据及无法识别的数据。会去除缓存封装并保留资源原始字节。"
+                self.ENGLISH: "Scan Roblox cache payloads and export supported images, textures, sounds, videos, models, animations, fonts, metadata, and unrecognized data. Cache wrappers are removed, meshes are converted to OBJ when possible, and asset IDs are added to file names when available.",
+                self.CHINESE: "扫描 Roblox 缓存内容并导出图像、纹理、音频、视频、模型、动画、字体、元数据及无法识别的数据。会去除缓存封装，尽可能将网格模型转换为 OBJ，并在可获取时于文件名末尾添加资产 ID。"
             },
             "other_asset_extract_description": {
-                self.ENGLISH: "Extract Roblox models and places, animation sequences, fonts, cached videos, translation and playlist metadata, plus unrecognized payloads.",
-                self.CHINESE: "提取 Roblox 模型和场景、动画序列、字体、缓存视频、翻译和播放列表元数据，以及无法识别的数据。"
+                self.ENGLISH: "Extract Roblox models and places, animation sequences, fonts, cached videos, translation and playlist metadata, plus unrecognized payloads. Meshes are converted to OBJ when possible and asset IDs are added to file names.",
+                self.CHINESE: "提取 Roblox 模型和场景、动画序列、字体、缓存视频、翻译和播放列表元数据，以及无法识别的数据。尽可能将网格模型转换为 OBJ，并在文件名末尾添加资产 ID。"
             },
             "image_extract_description": {
                 self.ENGLISH: "Find and export cached PNG, JPEG, GIF, BMP, and WebP images, including thumbnails.",
@@ -986,8 +1029,8 @@ class LanguageManager:
                 self.CHINESE: "输出目录：{}"
             },
             "mesh_extract_description": {
-                self.ENGLISH: "Scan Roblox cache files for mesh headers and copy matching files as .mesh. The original mesh data is preserved; this does not convert meshes to OBJ.",
-                self.CHINESE: "扫描 Roblox 缓存文件中的网格模型标识，并将匹配文件复制为 .mesh。保留原始模型数据，不转换为 OBJ。"
+                self.ENGLISH: "Scan Roblox cache files for mesh data and convert supported versions to readable OBJ files. Original versions that cannot be decoded are saved as .mesh. Asset IDs are added to file names when available.",
+                self.CHINESE: "扫描 Roblox 缓存文件中的网格模型并转换为可读的 OBJ 文件。无法解码的版本会保存为 .mesh。若可获取资产 ID，会在文件名末尾添加。"
             },
             "mesh_output_directory": {
                 self.ENGLISH: "Output directory: {}",
@@ -1002,12 +1045,16 @@ class LanguageManager:
                 self.CHINESE: "找到 {} 个 Roblox 网格模型文件。"
             },
             "mesh_extraction_complete": {
-                self.ENGLISH: "Extracted {} mesh files to {}.",
-                self.CHINESE: "已提取 {} 个网格模型文件到 {}。"
+                self.ENGLISH: "Converted {} mesh files to {}.",
+                self.CHINESE: "已将 {} 个网格模型文件转换到 {}。"
             },
             "mesh_copy_errors": {
-                self.ENGLISH: "Could not copy {} mesh files.",
-                self.CHINESE: "有 {} 个网格模型文件复制失败。"
+                self.ENGLISH: "Could not convert {} mesh files.",
+                self.CHINESE: "有 {} 个网格模型文件转换失败。"
+            },
+            "mesh_parse_warning": {
+                self.ENGLISH: "Could not convert {} ({}); saved the original .mesh file instead.",
+                self.CHINESE: "无法转换 {}（{}）；已改为保存原始 .mesh 文件。"
             },
             "mesh_no_files_found": {
                 self.ENGLISH: "No Roblox mesh files were found in this directory.",
@@ -1434,8 +1481,8 @@ class LanguageManager:
                 self.CHINESE: f"版本 {VERSION}"
             },
             "about_author": {
-                self.ENGLISH: "Created by JustKanade",
-                self.CHINESE: "由 JustKanade 制作"
+                self.ENGLISH: "Created by bloonkyyrr",
+                self.CHINESE: "由 bloonkyyrr 制作"
             },
             "about_license": {
                 self.ENGLISH: "License: GNU AGPLv3",
@@ -1859,14 +1906,14 @@ class LanguageManager:
                 self.ENGLISH: "Auto open directory option toggled",
                 self.CHINESE: "自动打开目录选项已切换"
             },
-            # JustKanade 头像组件翻译
+            # bloonkyyrr 头像组件翻译
             "visit_github": {
                 self.ENGLISH: "Visit GitHub",
                 self.CHINESE: "访问GitHub"
             },
             "confirm_visit_github": {
-                self.ENGLISH: "Do you want to visit JustKanade's GitHub page?",
-                self.CHINESE: "是否跳转至JustKanade的GitHub主页？"
+                self.ENGLISH: "Do you want to visit bloonkyyrr's GitHub page?",
+                self.CHINESE: "是否跳转至 bloonkyyrr 的 GitHub 主页？"
             },
             # Debug模式相关翻译
             "debug_mode": {
@@ -2601,7 +2648,8 @@ class RobloxAudioExtractor:
             # Use a readable sequence and duration instead of a randomized name.
             total_seconds = max(0, int(round(duration)))
             minutes, seconds = divmod(total_seconds, 60)
-            output_name = f"{sequence_number:05d}-{minutes:02d}M-{seconds:02d}S.ogg"
+            asset_suffix = _asset_id_suffix(_asset_id_for_cache_file(source_path))
+            output_name = f"{sequence_number:05d}-{minutes:02d}M-{seconds:02d}S{asset_suffix}.ogg"
             output_path = os.path.join(output_dir, output_name)
 
             # 移动文件到正确的类别目录
@@ -2813,7 +2861,7 @@ class ExtractionWorker(QThread):
 
 
 class MeshExtractionWorker(QThread):
-    """Copy Roblox FileMesh cache entries to a dedicated output directory."""
+    """Convert Roblox FileMesh cache entries to readable OBJ files."""
     progressUpdated = pyqtSignal(int, int)
     finished = pyqtSignal(dict)
     logMessage = pyqtSignal(str, str)
@@ -2864,8 +2912,11 @@ class MeshExtractionWorker(QThread):
         try:
             for name in os.listdir(output_dir):
                 stem, extension = os.path.splitext(name)
-                if extension.lower() == ".mesh" and stem.isdigit():
-                    highest_number = max(highest_number, int(stem))
+                if extension.lower() not in (".obj", ".mesh"):
+                    continue
+                match = re.match(r"(\d+)", stem)
+                if match:
+                    highest_number = max(highest_number, int(match.group(1)))
         except OSError:
             pass
         return highest_number + 1
@@ -2874,8 +2925,6 @@ class MeshExtractionWorker(QThread):
         try:
             if not os.path.isdir(self.directory):
                 raise FileNotFoundError(f"Input directory does not exist: {self.directory}")
-
-            import shutil as file_shutil
 
             output_dir = self._get_output_dir()
             os.makedirs(output_dir, exist_ok=True)
@@ -2900,9 +2949,14 @@ class MeshExtractionWorker(QThread):
                     source_path = os.path.join(root, name)
                     if self._is_inside(source_path, output_exclusion):
                         continue
-                    payload_offset = self._mesh_payload_offset(source_path)
-                    if payload_offset is not None:
-                        mesh_files.append((source_path, payload_offset))
+                    mesh_offset = self._mesh_payload_offset(source_path)
+                    if mesh_offset is not None:
+                        _, source_url = _cache_payload_info(source_path)
+                        asset_id = _extract_asset_id_from_url(source_url)
+                        if not asset_id:
+                            source_stem, _ = os.path.splitext(name)
+                            asset_id = _extract_asset_id_from_name(source_stem)
+                        mesh_files.append((source_path, mesh_offset, asset_id))
 
             self.logMessage.emit(lang.get("mesh_found", len(mesh_files)), "info")
             if not mesh_files:
@@ -2919,21 +2973,36 @@ class MeshExtractionWorker(QThread):
             sequence_number = self._next_sequence_number(output_dir)
             processed = 0
             errors = 0
-            for index, (source_path, payload_offset) in enumerate(mesh_files, start=1):
+            converted = 0
+            fallback = 0
+            for index, (source_path, payload_offset, asset_id) in enumerate(mesh_files, start=1):
                 if self.is_cancelled:
                     break
 
-                while True:
-                    output_path = os.path.join(output_dir, f"{sequence_number:05d}.mesh")
-                    sequence_number += 1
-                    if not os.path.exists(output_path):
-                        break
-
+                sequence = sequence_number
+                sequence_number += 1
+                asset_suffix = _asset_id_suffix(asset_id)
+                obj_path = os.path.join(output_dir, f"{sequence:05d}{asset_suffix}.obj")
+                raw_path = os.path.join(output_dir, f"{sequence:05d}{asset_suffix}.mesh")
                 try:
-                    with open(source_path, "rb") as source_file, open(output_path, "wb") as output_file:
-                        source_file.seek(payload_offset)
-                        file_shutil.copyfileobj(source_file, output_file, length=1024 * 1024)
-                    processed += 1
+                    with open(source_path, "rb") as mesh_file:
+                        mesh_file.seek(payload_offset)
+                        mesh_bytes = mesh_file.read()
+                    try:
+                        mesh = _read_roblox_mesh(mesh_bytes)
+                    except Exception as mesh_error:
+                        with open(raw_path, "wb") as output_file:
+                            output_file.write(mesh_bytes)
+                        processed += 1
+                        fallback += 1
+                        self.logMessage.emit(
+                            lang.get("mesh_parse_warning", os.path.basename(source_path), str(mesh_error)),
+                            "warning",
+                        )
+                    else:
+                        _export_mesh_obj(mesh, obj_path, f"{sequence:05d}{asset_suffix}")
+                        processed += 1
+                        converted += 1
                 except OSError as error:
                     errors += 1
                     self.logMessage.emit(f"{source_path}: {error}", "error")
@@ -2944,6 +3013,8 @@ class MeshExtractionWorker(QThread):
                 "success": True,
                 "found": len(mesh_files),
                 "processed": processed,
+                "converted": converted,
+                "fallback": fallback,
                 "errors": errors,
                 "output_dir": output_dir,
                 "cancelled": self.is_cancelled,
@@ -2991,9 +3062,9 @@ class CacheAssetExtractionWorker(QThread):
         highest_number = 0
         for root, _, files in os.walk(output_dir):
             for name in files:
-                prefix = name.split("-", 1)[0].split(".", 1)[0]
-                if prefix.isdigit():
-                    highest_number = max(highest_number, int(prefix))
+                match = re.match(r"(\d+)", name)
+                if match:
+                    highest_number = max(highest_number, int(match.group(1)))
         return highest_number + 1
 
     @staticmethod
@@ -3038,11 +3109,12 @@ class CacheAssetExtractionWorker(QThread):
         temporary_path = path + ".repair.tmp"
         try:
             try:
-                roots = rbxm_mesh.unwrap_instances(rbxm_mesh.read_model_bytes(data))
+                repaired = rbxm_mesh.repair_rbxm_bytes(data)
             except Exception:
-                roots = None
-            if roots:
-                rbxm_mesh.write_model(roots, temporary_path)
+                repaired = None
+            if repaired is not None:
+                with open(temporary_path, "wb") as handle:
+                    handle.write(repaired)
                 outcome = "rewritten"
             else:
                 rbxm_mesh.write_placeholder_model(temporary_path, stem)
@@ -3129,6 +3201,7 @@ class CacheAssetExtractionWorker(QThread):
             errors = 0
             converted = 0
             conversion_failures = 0
+            converted_meshes = 0
             conversion_warning_reasons = set()
             repaired_models = 0
             placeholder_models = 0
@@ -3144,19 +3217,45 @@ class CacheAssetExtractionWorker(QThread):
                         source_file.seek(payload_offset)
                         file_shutil.copyfileobj(source_file, output_file, length=1024 * 1024)
 
+                    asset_id = _extract_asset_id_from_url(source_url)
+                    if not asset_id:
+                        asset_id = _extract_asset_id_from_name(os.path.splitext(os.path.basename(source_path))[0])
+                    asset_suffix = _asset_id_suffix(asset_id)
+
+                    if category == "Meshes" and extension == "mesh":
+                        temporary_obj_path = os.path.join(category_dir, f".convert-{sequence_number:05d}.tmp.obj")
+                        try:
+                            with open(temporary_path, "rb") as mesh_file:
+                                mesh = _read_roblox_mesh(mesh_file.read())
+                            _export_mesh_obj(mesh, temporary_obj_path, f"{sequence_number:05d}{asset_suffix}")
+                            os.remove(temporary_path)
+                            temporary_path = temporary_obj_path
+                            extension = "obj"
+                            converted_meshes += 1
+                        except Exception as mesh_error:
+                            try:
+                                if os.path.exists(temporary_obj_path):
+                                    os.remove(temporary_obj_path)
+                            except OSError:
+                                pass
+                            self.logMessage.emit(
+                                self._text("mesh_parse_warning", os.path.basename(source_path), str(mesh_error)),
+                                "warning",
+                            )
+
                     if category == "Audio":
                         duration = int(round(self._audio_duration(temporary_path)))
                         minutes, seconds = divmod(duration, 60)
-                        output_name = f"{sequence_number:05d}-{minutes:02d}M-{seconds:02d}S.{extension}"
+                        output_name = f"{sequence_number:05d}-{minutes:02d}M-{seconds:02d}S{asset_suffix}.{extension}"
                     else:
-                        output_name = f"{sequence_number:05d}.{extension}"
+                        output_name = f"{sequence_number:05d}{asset_suffix}.{extension}"
                     output_path = os.path.join(category_dir, output_name)
                     while os.path.exists(output_path):
                         sequence_number += 1
                         if category == "Audio":
-                            output_name = f"{sequence_number:05d}-{minutes:02d}M-{seconds:02d}S.{extension}"
+                            output_name = f"{sequence_number:05d}-{minutes:02d}M-{seconds:02d}S{asset_suffix}.{extension}"
                         else:
-                            output_name = f"{sequence_number:05d}.{extension}"
+                            output_name = f"{sequence_number:05d}{asset_suffix}.{extension}"
                         output_path = os.path.join(category_dir, output_name)
                     os.replace(temporary_path, output_path)
                     if extension in ("rbxm", "rbxl"):
@@ -3170,10 +3269,10 @@ class CacheAssetExtractionWorker(QThread):
 
                     if self.convert_ktx2_to_png and category == "Textures" and extension == "ktx2":
                         png_sequence_number = sequence_number
-                        png_path = os.path.join(category_dir, f"{png_sequence_number:05d}.png")
+                        png_path = os.path.join(category_dir, f"{png_sequence_number:05d}{asset_suffix}.png")
                         while os.path.exists(png_path):
                             png_sequence_number += 1
-                            png_path = os.path.join(category_dir, f"{png_sequence_number:05d}.png")
+                            png_path = os.path.join(category_dir, f"{png_sequence_number:05d}{asset_suffix}.png")
 
                         temporary_png_path = os.path.join(
                             category_dir, f".convert-{png_sequence_number:05d}.tmp.png"
@@ -3266,6 +3365,7 @@ class CacheAssetExtractionWorker(QThread):
                 "found": len(assets),
                 "processed": processed,
                 "converted": converted,
+                "converted_meshes": converted_meshes,
                 "conversion_failures": conversion_failures,
                 "errors": errors,
                 "output_dir": output_dir,
@@ -3669,7 +3769,7 @@ class MainWindow(FluentWindow):
         self.addSubInterface(self.historyInterface, FluentIcon.HISTORY, lang.get("view_history"))
 
         # 添加底部导航项 - 顺序很重要
-        # 先添加JustKanade头像按钮，确保它在设置按钮上方
+        # 先添加bloonkyyrr头像按钮，确保它在设置按钮上方
         try:
             from src.components.avatar import AvatarWidget
             # 设置avatar_widget模块的lang变量
@@ -3681,7 +3781,7 @@ class MainWindow(FluentWindow):
                 routeKey="avatar_widget",
                 widget=avatar_widget,
                 position=NavigationItemPosition.BOTTOM,
-                tooltip="JustKanade"
+                tooltip="bloonkyyrr"
             )
         except Exception as e:
             print(f"添加头像组件时出错: {e}")
@@ -5706,7 +5806,7 @@ class MainWindow(FluentWindow):
         # GitHub链接
         github_layout = QHBoxLayout()
         github_btn = HyperlinkButton(
-            "https://github.com/JustKanade/Roblox-Audio-Extractor",
+            "https://github.com/bloonkyyrr/Roblox-Cache-Extractor",
             lang.get("github_link")
         )
         github_btn.setIcon(FluentIcon.GITHUB)
@@ -6976,7 +7076,7 @@ def main():
         app.setApplicationName("Roblox Audio Extractor")
         app.setApplicationDisplayName("Roblox Audio Extractor")
         app.setApplicationVersion(VERSION)
-        app.setOrganizationName("JustKanade")
+        app.setOrganizationName("bloonkyyrr")
 
         # 设置应用图标
         try:

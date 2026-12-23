@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-JustKanade Avatar Setting Card - 头像设置卡片
+bloonkyyrr Avatar Setting Card - 头像设置卡片
 """
 
 from PyQt5.QtCore import QEvent, QObject

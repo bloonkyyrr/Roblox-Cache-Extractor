@@ -23,6 +23,7 @@ with only the standard chunks, which is what the extractor writes to disk.
 
 from __future__ import annotations
 
+import hashlib
 import math
 import os
 import re
@@ -153,7 +154,9 @@ def _zigzag_decode(value: int) -> int:
 
 
 def _zigzag_encode(value: int) -> int:
-    return (value << 1) ^ (value >> 31) if value < 0 else (value << 1)
+    if value < 0:
+        return (((value << 1) ^ -1) & 0xFFFFFFFF)
+    return (value << 1) & 0xFFFFFFFF
 
 
 def _decode_i32(raw: bytes) -> int:
@@ -161,7 +164,7 @@ def _decode_i32(raw: bytes) -> int:
 
 
 def _encode_i32(value: int) -> bytes:
-    return _zigzag_encode(value & 0xFFFFFFFF if value >= 0 else value).to_bytes(4, "big")
+    return _zigzag_encode(value).to_bytes(4, "big")
 
 
 def _decode_f32(raw: bytes) -> float:
@@ -421,16 +424,23 @@ def _read_var_value(reader: _Reader, type_id: int) -> bytes:
         reader.take(20 * count)
         return reader.data[start:reader.pos]
     if type_id == 0x19:  # PhysicalProperties
-        if reader.u8():
+        flags = reader.u8()
+        if flags & 0x01:
             reader.take(20)
+            if flags & 0x02:
+                reader.take(4)
         return reader.data[start:reader.pos]
-    if type_id == 0x22:  # Attributes
-        count = reader.u32()
-        for _ in range(count):
-            name_length = reader.u32()
-            reader.take(name_length)
-            inner = reader.u8()
-            _read_value(reader, inner)
+    if type_id == 0x23:  # AssetContentMap
+        flags = reader.u8()
+        if flags & 0x01:
+            reader.string()  # BundleAssetId
+        if flags & 0x02:
+            entry_count = struct.unpack("<q", reader.take(8))[0]
+            if entry_count < 0:
+                raise RBXMError("corrupt AssetContentMap entry count")
+            for _ in range(entry_count):
+                reader.string()  # Key
+                reader.string()  # Data
         return reader.data[start:reader.pos]
     raise RBXMError(f"unsupported property type 0x{type_id:02X}")
 
@@ -453,8 +463,15 @@ def _read_value_array(reader: _Reader, type_id: int, count: int) -> List[bytes]:
         values = _read_cframe_values(reader, count)
         reader.u8()  # presence type id (0x02)
         presence = reader.take(count)
-        identity = b"\x02" + b"\x00" * 12
-        return [value if presence[index] else identity for index, value in enumerate(values)]
+        return [bytes([presence[index] & 1]) + values[index] for index in range(count)]
+    if type_id == _T_REFERENT:
+        raw = reader.take(4 * count)
+        values: List[bytes] = []
+        total = 0
+        for blob in _deinterleave(raw, count, 4):
+            total += _decode_i32(blob)
+            values.append(_encode_i32(total))
+        return values
     layout = _TYPE_LAYOUTS.get(type_id)
     if layout is None:
         return [_read_var_value(reader, type_id) for _ in range(count)]
@@ -490,6 +507,24 @@ def _encode_values(values: Sequence[bytes], type_id: int) -> bytes:
         for component in range(3):
             encoded += _interleave([position[component * 4:component * 4 + 4] for position in positions])
         return encoded
+    if type_id == _T_OPTIONAL_CFRAME:
+        presence = bytearray()
+        cframes: List[bytes] = []
+        for blob in values:
+            if len(blob) < 2:
+                raise RBXMError("truncated OptionalCFrame value")
+            presence.append(blob[0] & 1)
+            cframes.append(blob[1:])
+        return (
+            bytes([_T_CFRAME])
+            + _encode_values(cframes, _T_CFRAME)
+            + bytes([0x02])
+            + bytes(presence)
+        )
+    if type_id == _T_REFERENT:
+        if any(len(blob) != 4 for blob in values):
+            raise RBXMError("truncated Referent value")
+        return _encode_referents([_decode_i32(blob) for blob in values])
     layout = _TYPE_LAYOUTS.get(type_id)
     if layout is None:
         return b"".join(values)
@@ -517,6 +552,9 @@ class Instance:
     values: Dict[str, object] = field(default_factory=dict)
     children: List["Instance"] = field(default_factory=list)
     parent: Optional["Instance"] = None
+    is_service: bool = False
+    shared_strings: Optional[List[Tuple[bytes, bytes]]] = None
+    meta_payload: Optional[bytes] = None
 
     @property
     def name(self) -> str:
@@ -544,8 +582,12 @@ def _decode_property(type_id: int, raw: bytes):
             return tuple(_decode_f32(raw[i * 4:i * 4 + 4]) for i in range(3))
         if type_id == 0x0D:
             return tuple(_decode_f32(raw[i * 4:i * 4 + 4]) for i in range(2))
-        if type_id in (_T_CFRAME, _T_OPTIONAL_CFRAME):
+        if type_id == _T_CFRAME:
             return _decode_cframe(raw)
+        if type_id == _T_OPTIONAL_CFRAME:
+            if not raw or not raw[0]:
+                return None
+            return _decode_cframe(raw[1:])
         if type_id == _T_COLOR3:
             return tuple(_decode_f32(raw[i * 4:i * 4 + 4]) for i in range(3))
         if type_id == _T_COLOR3UINT8:
@@ -581,11 +623,27 @@ def _parse_binary(data: bytes) -> Tuple[List[Instance], bool]:
     order: List[int] = []
     classes: Dict[int, List[int]] = {}
     parents: List[Tuple[int, int]] = []
+    shared_strings: Optional[List[Tuple[bytes, bytes]]] = None
+    meta_payload: Optional[bytes] = None
     complete = True
 
     for name, payload, _compressed in _chunk_iter(data):
         reader = _Reader(payload)
-        if name == b"INST":
+        if name == b"META":
+            meta_payload = payload
+        elif name == b"SSTR":
+            try:
+                reader.u32()  # version
+                entry_count = reader.u32()
+                entries: List[Tuple[bytes, bytes]] = []
+                for _ in range(entry_count):
+                    digest = reader.take(16)
+                    string_length = reader.u32()
+                    entries.append((digest, reader.take(string_length)))
+                shared_strings = entries
+            except RBXMError:
+                complete = False
+        elif name == b"INST":
             class_id = reader.u32()
             class_name = reader.string()
             object_format = reader.u8()
@@ -595,7 +653,11 @@ def _parse_binary(data: bytes) -> Tuple[List[Instance], bool]:
                 reader.take(count)  # service markers
             classes[class_id] = referents
             for ref in referents:
-                inst = Instance(class_name=class_name, referent=ref)
+                inst = Instance(
+                    class_name=class_name,
+                    referent=ref,
+                    is_service=(object_format == 1),
+                )
                 instances[ref] = inst
                 order.append(ref)
             try:
@@ -640,6 +702,10 @@ def _parse_binary(data: bytes) -> Tuple[List[Instance], bool]:
             continue
         inst.parent = instances[parent]
         instances[parent].children.append(inst)
+
+    for inst in instances.values():
+        inst.shared_strings = shared_strings
+        inst.meta_payload = meta_payload
 
     roots = [instances[ref] for ref in order if instances[ref].parent is None]
     if instance_count and len(instances) != instance_count:
@@ -720,8 +786,9 @@ def sanitize_rbxm(data: bytes) -> bytes:
     """Rewrite a binary model keeping only standard chunks.
 
     Roblox's cache ships models with ``HASH``/``SIGU``/``SIGN`` chunks which
-    Studio refuses to load ("The file is corrupted").  Re-writing the same
-    payloads without those chunks produces a plain model that Studio opens.
+    Studio refuses to load ("The file is corrupted").  The standard chunks are
+    copied byte for byte, including their existing compression, so every
+    property, shared string table and service marker stays intact.
     """
     if not data.startswith(MAGIC) or len(data) < HEADER_LENGTH:
         raise RBXMError("not a binary Roblox model file")
@@ -733,13 +800,23 @@ def sanitize_rbxm(data: bytes) -> bytes:
     out += struct.pack("<II", class_count, instance_count)
     out += b"\x00" * 8
 
+    pos = HEADER_LENGTH
     written_end = False
-    for name, payload, _compressed in _chunk_iter(data):
+    while pos + 16 <= len(data):
+        name = data[pos:pos + 4]
+        compressed, uncompressed, _reserved = struct.unpack_from("<III", data, pos + 4)
+        body_length = compressed or uncompressed
+        end = pos + 16 + body_length
+        if end > len(data):
+            raise RBXMError("truncated chunk")
         if name == b"END\0":
             written_end = True
             break
         if name in STANDARD_CHUNKS:
-            out += _make_chunk(name, payload)
+            out += name
+            out += struct.pack("<III", compressed, uncompressed, 0)
+            out += data[pos + 16:end]
+        pos = end
 
     if not written_end:
         raise RBXMError("model file has no END chunk")
@@ -761,8 +838,14 @@ def _remap_value(type_id: int, raw: bytes, mapping: Dict[int, int]) -> bytes:
     return raw
 
 
-def write_model(instances: Sequence[Instance], path: str) -> None:
-    """Write instances as a minimal binary RBXM file (no signatures)."""
+def _remap_shared_string(type_id: int, raw: bytes, offset: int) -> bytes:
+    if type_id == _T_SHAREDSTRING and len(raw) == 4 and offset:
+        return struct.pack(">I", struct.unpack(">I", raw)[0] + offset)
+    return raw
+
+
+def build_model_bytes(instances: Sequence[Instance]) -> bytes:
+    """Build a valid binary RBXM file from instances (no signatures)."""
     flat: List[Instance] = []
 
     def walk(inst: Instance) -> None:
@@ -775,7 +858,9 @@ def write_model(instances: Sequence[Instance], path: str) -> None:
     if not flat:
         raise RBXMError("nothing to write")
 
-    mapping = {inst.referent: index for index, inst in enumerate(flat)}
+    inst_to_new = {id(inst): index for index, inst in enumerate(flat)}
+    referent_to_new = {inst.referent: index for index, inst in enumerate(flat)}
+
     class_names: List[str] = []
     groups: Dict[str, List[Instance]] = {}
     for inst in flat:
@@ -784,61 +869,105 @@ def write_model(instances: Sequence[Instance], path: str) -> None:
             class_names.append(inst.class_name)
         groups[inst.class_name].append(inst)
 
+    combined_shared: List[Tuple[bytes, bytes]] = []
+    shared_offsets: Dict[int, int] = {}
+    for inst in flat:
+        table = inst.shared_strings
+        if not table:
+            continue
+        key = id(table)
+        if key not in shared_offsets:
+            shared_offsets[key] = len(combined_shared)
+            combined_shared.extend(table)
+
+    meta_payload = None
+    for inst in flat:
+        if inst.meta_payload is not None:
+            meta_payload = inst.meta_payload
+            break
+
     out = bytearray()
     out += MAGIC + SIGNATURE
     out += struct.pack("<H", 0)
     out += struct.pack("<II", len(class_names), len(flat))
     out += b"\x00" * 8
 
+    if meta_payload is not None:
+        out += _make_chunk(b"META", meta_payload)
+
+    if combined_shared:
+        sstr = bytearray()
+        sstr += struct.pack("<II", 0, len(combined_shared))
+        for digest, string_bytes in combined_shared:
+            if len(digest) != 16:
+                digest = hashlib.md5(string_bytes).digest()
+            sstr += digest
+            sstr += struct.pack("<I", len(string_bytes)) + string_bytes
+        out += _make_chunk(b"SSTR", bytes(sstr))
+
+    inst_chunks: List[bytes] = []
+    prop_chunks: List[bytes] = []
     for class_index, class_name in enumerate(class_names):
         group = groups[class_name]
+        common_props: List[Tuple[str, int]] = []
+        if group:
+            for prop_name, (type_id, _raw) in group[0].props.items():
+                if all(
+                    prop_name in inst.props and inst.props[prop_name][0] == type_id
+                    for inst in group
+                ):
+                    common_props.append((prop_name, type_id))
+
+        is_service = any(inst.is_service for inst in group)
         chunk = bytearray()
         chunk += struct.pack("<I", class_index)
         chunk += _pack_string(class_name)
-        chunk += b"\x00"
+        chunk += bytes([1 if is_service else 0])
         chunk += struct.pack("<I", len(group))
-        chunk += _encode_referents([mapping[inst.referent] for inst in group])
+        chunk += _encode_referents([inst_to_new[id(inst)] for inst in group])
+        if is_service:
+            chunk += b"\x01" * len(group)
+        inst_chunks.append(_make_chunk(b"INST", bytes(chunk)))
 
-        first_props = group[0].props
-        uniform = all(inst.props.keys() == first_props.keys() for inst in group)
-        if not uniform:
-            # Classes whose instances carry different property sets keep the
-            # values inline, the way Roblox stores services.
+        for prop_name, type_id in common_props:
+            values: List[bytes] = []
             for inst in group:
-                for prop_name, (type_id, raw) in inst.props.items():
-                    chunk += _pack_string(prop_name)
-                    chunk += bytes([type_id])
-                    chunk += _remap_value(type_id, raw, mapping)
-                chunk += b"\x00\x00\x00\x00"
-        out += _make_chunk(b"INST", bytes(chunk))
+                raw = inst.props[prop_name][1]
+                raw = _remap_value(type_id, raw, referent_to_new)
+                table = inst.shared_strings
+                offset = shared_offsets.get(id(table), 0) if table else 0
+                raw = _remap_shared_string(type_id, raw, offset)
+                values.append(raw)
+            body = bytearray()
+            body += struct.pack("<I", class_index)
+            body += _pack_string(prop_name)
+            body += bytes([type_id])
+            body += _encode_values(values, type_id)
+            prop_chunks.append(_make_chunk(b"PROP", bytes(body)))
 
-        if uniform:
-            # Roblox stores regular properties in one PROP chunk per property.
-            for prop_name, (type_id, _raw) in first_props.items():
-                values = [
-                    _remap_value(type_id, inst.props[prop_name][1], mapping)
-                    for inst in group
-                ]
-                body = bytearray()
-                body += struct.pack("<I", class_index)
-                body += _pack_string(prop_name)
-                body += bytes([type_id])
-                body += _encode_values(values, type_id)
-                out += _make_chunk(b"PROP", bytes(body))
+    for chunk_bytes in inst_chunks:
+        out += chunk_bytes
+    for chunk_bytes in prop_chunks:
+        out += chunk_bytes
 
     prnt = bytearray()
     prnt += b"\x00"
     prnt += struct.pack("<I", len(flat))
-    prnt += _encode_referents([mapping[inst.referent] for inst in flat])
+    prnt += _encode_referents([inst_to_new[id(inst)] for inst in flat])
     prnt += _encode_referents([
-        mapping[inst.parent.referent] if inst.parent is not None else -1
+        inst_to_new.get(id(inst.parent), -1) if inst.parent is not None else -1
         for inst in flat
     ])
     out += _make_chunk(b"PRNT", bytes(prnt))
     out += _make_chunk(b"END\0", END_MAGIC)
+    return bytes(out)
 
+
+def write_model(instances: Sequence[Instance], path: str) -> None:
+    """Write instances as a minimal binary RBXM file (no signatures)."""
+    data = build_model_bytes(instances)
     with open(path, "wb") as handle:
-        handle.write(bytes(out))
+        handle.write(data)
 
 
 def write_placeholder_model(path: str, name: str) -> None:
@@ -875,6 +1004,69 @@ def _renumber(roots: Sequence[Instance]) -> None:
 
     for root in roots:
         walk(root)
+
+
+def _wrapper_model_blobs(roots: Sequence[Instance]) -> List[bytes]:
+    blobs: List[bytes] = []
+    for root in roots:
+        if root.class_name not in WRAPPER_CLASSES:
+            continue
+        for prop_name in WRAPPER_MODEL_PROPS:
+            entry = root.props.get(prop_name)
+            if not entry or entry[0] != _T_STRING:
+                continue
+            raw = entry[1]
+            blob = raw[4:] if len(raw) >= 4 else b""
+            if blob.startswith(MAGIC):
+                blobs.append(blob)
+    return blobs
+
+
+def repair_rbxm_bytes(data: bytes, notes: Optional[List[str]] = None) -> Optional[bytes]:
+    """Return valid RBXM bytes for cached model data.
+
+    Normal models are copied chunk for chunk with the cache-only
+    ``HASH``/``SIGU``/``SIGN`` chunks removed, so all properties, shared
+    strings and service markers stay exactly as Roblox wrote them. Wrapper
+    payloads (``PartOperationAsset`` and similar) are replaced with the model
+    stored in their ``ChildData`` or ``MeshData`` property.
+
+    Returns ``None`` when a wrapper contains no insertable model.
+    """
+    if not data.startswith(MAGIC) or len(data) < HEADER_LENGTH:
+        raise RBXMError("not a binary Roblox model file")
+
+    roots: Optional[List[Instance]] = None
+    try:
+        roots = read_model_bytes(data)
+    except RBXMError:
+        roots = None
+
+    if roots and any(root.class_name in WRAPPER_CLASSES for root in roots):
+        blobs = _wrapper_model_blobs(roots)
+        if not blobs:
+            if notes is not None:
+                notes.append("model wrapper contained no insertable model")
+            return None
+        if len(blobs) == 1:
+            return sanitize_rbxm(blobs[0])
+        merged_roots: List[Instance] = []
+        for blob in blobs:
+            try:
+                merged_roots.extend(read_model_bytes(blob))
+            except RBXMError:
+                continue
+        if not merged_roots:
+            return None
+        _renumber(merged_roots)
+        return build_model_bytes(merged_roots)
+
+    try:
+        return sanitize_rbxm(data)
+    except RBXMError:
+        if roots:
+            return build_model_bytes(roots)
+        raise
 
 
 def unwrap_instances(roots: Sequence[Instance], notes: Optional[List[str]] = None) -> Optional[List[Instance]]:
@@ -1274,18 +1466,20 @@ def export_model(
     if export_rbxm_file:
         if is_binary:
             target = os.path.join(output_dir, f"{stem}.rbxm")
+            repaired: Optional[bytes] = None
             try:
-                roots = unwrap_instances(read_model_bytes(data), notes)
+                repaired = repair_rbxm_bytes(data, notes)
             except RBXMError as error:
-                roots = None
                 notes.append(f"{stem}: unreadable model, wrote a placeholder ({error})")
-            if roots:
+            if repaired is not None:
                 try:
-                    write_model(roots, target)
-                except RBXMError as error:
-                    write_placeholder_model(target, stem)
-                    notes.append(f"{stem}: could not rebuild the model, wrote a placeholder ({error})")
+                    with open(target, "wb") as handle:
+                        handle.write(repaired)
+                except OSError as error:
+                    notes.append(f"{stem}: could not write model ({error})")
             else:
+                if not any("wrapper" in note for note in notes):
+                    notes.append(f"{stem}: no insertable model was found, wrote a placeholder")
                 write_placeholder_model(target, stem)
             written.append(target)
         else:
@@ -1296,7 +1490,11 @@ def export_model(
 
     meshes: List[MeshPrimitive] = []
     if export_obj_file or export_fbx_file:
-        roots = unwrap_instances(read_model_bytes(data), notes) or []
+        try:
+            roots = unwrap_instances(read_model_bytes(data), notes) or []
+        except RBXMError as error:
+            roots = []
+            notes.append(f"{stem}: could not read model for mesh export ({error})")
         meshes = collect_meshes(roots, notes)
         if not meshes:
             notes.append(f"{stem}: no parts with geometry were found")

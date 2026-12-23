@@ -329,12 +329,12 @@ class VersionCheckerThread(QThread):
     def __init__(self, current_version):
         super().__init__()
         self.current_version = current_version
-        self.repo_url = "https://api.github.com/repos/JustKanade/Roblox-Audio-Extractor/releases/latest"
+        self.repo_url = "https://api.github.com/repos/bloonkyyrr/Roblox-Cache-Extractor/releases/latest"
         self.max_retries = 3  # 最大重试次数
         
         # 请求头，避免GitHub API速率限制
         self.headers = {
-            'User-Agent': f'Roblox-Audio-Extractor/{current_version}',
+            'User-Agent': f'Roblox-Cache-Extractor/{current_version}',
             'Accept': 'application/vnd.github.v3+json'
         }
     

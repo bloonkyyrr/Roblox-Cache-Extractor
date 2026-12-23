@@ -1,14 +1,14 @@
 # Roblox Audio Extractor
 <div align="center">
   
-<img src="https://github.com/JustKanade/Roblox-Audio-Extractor/blob/main/.readme/images/Roblox-Audio-Extractor%20Logo.png" alt="" width="300px">
+<img src="https://github.com/bloonkyyrr/Roblox-Cache-Extractor/blob/main/.readme/images/Roblox-Audio-Extractor%20Logo.png" alt="" width="300px">
 
 **一个高效的现代化 GUI 工具，用于从 Roblox 缓存中提取和转换音频文件**
 
-![GitHub Release](https://img.shields.io/github/v/release/JustKanade/Roblox-Audio-Extractor?label=Release&color=green&logo=github)
+![GitHub Release](https://img.shields.io/github/v/release/bloonkyyrr/Roblox-Cache-Extractor?label=Release&color=green&logo=github)
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL%20v3-orange.svg)](https://www.gnu.org/licenses/agpl-3.0)
 [![Python 3.7+](https://img.shields.io/badge/python-3.7+-blue.svg)](https://www.python.org/downloads/)
-[![GitHub stars](https://img.shields.io/github/stars/JustKanade/Roblox-Audio-Extractor?style=social)](https://github.com/JustKanade/Roblox-Audio-Extractor/stargazers)
+[![GitHub stars](https://img.shields.io/github/stars/bloonkyyrr/Roblox-Cache-Extractor?style=social)](https://github.com/bloonkyyrr/Roblox-Cache-Extractor/stargazers)
 
 [English](README.md) | 简体中文
 
@@ -43,7 +43,7 @@
 支持 PNG/JPEG/GIF/BMP/WebP/TIFF/AVIF/HEIC/SVG 图像、KTX/KTX2/DDS 纹理、OGG/MP3/WAV/FLAC/M4A/AAC/AIFF 音频、Roblox 网格模型、RBXM/RBXMX/RBXL/RBXLX 模型和场景、动画序列、TTF/OTF/WOFF 字体、WebM/MP4/AVI/MPEG-TS/fMP4 视频，以及 JSON/XML/HLS 元数据。视频播放列表及缓存片段会分别导出；提取器不会重建分段 HLS 视频。
 
 <p align="center">
-  <img src="https://github.com/JustKanade/Roblox-Audio-Extractor/blob/main/.readme/images/GUI-Screenshot.png" alt="GUI 界面" width="600">
+  <img src="https://github.com/bloonkyyrr/Roblox-Cache-Extractor/blob/main/.readme/images/GUI-Screenshot.png" alt="GUI 界面" width="600">
 </p>
 
 ##  系统要求
@@ -59,8 +59,8 @@
 
 1. **克隆仓库**
    ```bash
-   git clone https://github.com/JustKanade/Roblox-Audio-Extractor.git
-   cd Roblox-Audio-Extractor
+   git clone https://github.com/bloonkyyrr/Roblox-Cache-Extractor.git
+   cd Roblox-Cache-Extractor
    ```
 
 2. **安装依赖**
@@ -79,7 +79,7 @@
 
 ### 选项 2：使用预编译的可执行文件（Windows）
 
-从 [Releases 页面](https://github.com/JustKanade/Roblox-Audio-Extractor/releases)下载最新的 `.exe` 版本。
+从 [Releases 页面](https://github.com/bloonkyyrr/Roblox-Cache-Extractor/releases)下载最新的 `.exe` 版本。
 
 ##  使用指南
 
@@ -197,7 +197,7 @@ AGPLv3 许可证的主要要求：
 
 ## 📬 联系方式
 
-- **GitHub Issues**：[报告错误或请求功能](https://github.com/JustKanade/Roblox-Audio-Extractor/issues)
+- **GitHub Issues**：[报告错误或请求功能](https://github.com/bloonkyyrr/Roblox-Cache-Extractor/issues)
 - **邮箱**：muxian0219@qq.com
 
 ---
